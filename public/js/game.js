@@ -6,7 +6,9 @@ const gameMessage = document.querySelector('#game-message');
 const waitingOverlay = document.querySelector('#waiting-overlay');
 const raceAudio = window.createRaceAudio();
 const rematchButton = document.querySelector('#rematch-button');
+const leaveRoomButton = document.querySelector('#leave-room-button');
 const rematchStatus = document.querySelector('#rematch-status');
+const gameLobbyLink = document.querySelector('#game-lobby-link');
 
 let account = null;
 let matchId = null;
@@ -18,6 +20,9 @@ let controls = null;
 let boostHeld = false;
 // Accounts that asked for another race since this one ended.
 let rematchVotes = [];
+let roomPhase = null;
+let roomMemberCount = 2;
+let leavingRoom = false;
 
 
 async function loadSession() {
@@ -43,18 +48,31 @@ function sendAction(action, controlSeat = localControlSeat()) {
 }
 
 window.addEventListener('keydown', (event) => {
+  const isSpace = event.code === 'Space' || event.key === ' ';
+  const isTextEntry = event.target instanceof Element &&
+    event.target.matches('input,textarea,[contenteditable="true"]');
+  // Space is held for acceleration. Prevent the browser's default page scroll
+  // before returning for repeated keys or focused controls such as buttons.
+  if (isSpace && !isTextEntry) event.preventDefault();
   raceAudio.unlock();
-  if (event.repeat || event.target.matches('input,button,select,textarea')) return;
+  if (event.repeat || (event.target instanceof Element && event.target.matches('input,button,select,textarea'))) return;
   const key = event.key.toLowerCase();
   const owner = { a:'left', d:'right', w:'up', s:'down', f:'fire' }[key];
   const guest = { arrowleft:'left', arrowright:'right', arrowup:'up', arrowdown:'down', enter:'fire' }[key];
   if (owner || guest) { event.preventDefault(); sendAction(owner || guest, owner ? 0 : 1); }
   if (key === 'l') { event.preventDefault(); sendAction('enableImmunity'); }
   if (key === 'c') { event.preventDefault(); sendAction('toggleCheat'); }
-  if (key === ' ') { event.preventDefault(); boostHeld = true; sendAction('boostStart'); }
+  if (isSpace) { boostHeld = true; sendAction('boostStart'); }
 });
 function releaseBoost() { if (boostHeld) { sendAction('boostEnd'); boostHeld = false; } }
-window.addEventListener('keyup', event => { if (event.key === ' ') { event.preventDefault(); releaseBoost(); } });
+window.addEventListener('keyup', event => {
+  if (event.code === 'Space' || event.key === ' ') {
+    const isTextEntry = event.target instanceof Element &&
+      event.target.matches('input,textarea,[contenteditable="true"]');
+    if (!isTextEntry) event.preventDefault();
+    releaseBoost();
+  }
+});
 window.addEventListener('blur', releaseBoost);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseBoost(); });
 
@@ -89,6 +107,12 @@ socket.on('race:bootstrap', (payload) => {
   track = payload.track;
   snapshot = payload.snapshot;
   controls = payload.controls || { owner: snapshot.players[0]?.id, guest: snapshot.players[1]?.id, manualTest: false };
+  roomPhase = 'racing';
+  roomMemberCount = 2;
+  leavingRoom = false;
+  gameLobbyLink.hidden = false;
+  leaveRoomButton.disabled = false;
+  leaveRoomButton.textContent = 'Leave room and return to lobby';
   waitingOverlay.hidden = true;
   document.querySelector('#results-panel').hidden = true;
   rematchVotes = [];
@@ -114,9 +138,15 @@ socket.on('race:update', (payload) => {
 // own request.
 socket.on('room:state', (room) => {
   if (!room) return;
+  roomPhase = room.phase;
+  if (Array.isArray(room.members)) roomMemberCount = room.members.length;
   rematchVotes = room.rematch && Array.isArray(room.rematch.votes) ? room.rematch.votes : [];
-  // Back to waiting means the restart went through, and the next race starts
-  // from the lobby, where the ready buttons are.
+  // A unanimous rematch starts a countdown in the same page and room.
+  if (room.phase === 'countdown') {
+    showRematchCountdown();
+    return;
+  }
+  // Older or externally reset room states still return the player to the lobby.
   if (room.phase === 'waiting') {
     window.location.assign('/lobby.html');
     return;
@@ -143,12 +173,36 @@ rematchButton.addEventListener('click', () => {
       return;
     }
     if (result.restarted === true) {
-      window.location.assign('/lobby.html');
+      showRematchCountdown();
       return;
     }
     rematchButton.disabled = true;
     rematchButton.textContent = 'Waiting for the other player…';
     rematchStatus.textContent = 'Waiting for the other player to ask as well.';
+  });
+});
+
+leaveRoomButton.addEventListener('click', () => {
+  if (leavingRoom) return;
+  leavingRoom = true;
+  leaveRoomButton.disabled = true;
+  leaveRoomButton.textContent = 'Leaving room…';
+  rematchButton.disabled = true;
+  rematchStatus.textContent = '';
+
+  socket.timeout(5000).emit('room:leave', {}, (timeoutError, result) => {
+    if (timeoutError || !result || !result.ok) {
+      leavingRoom = false;
+      leaveRoomButton.disabled = false;
+      leaveRoomButton.textContent = 'Leave room and return to lobby';
+      renderRematch();
+      rematchStatus.textContent = timeoutError
+        ? 'The server did not answer. Try leaving again.'
+        : (result && result.error && result.error.message) || 'The room could not be left.';
+      return;
+    }
+
+    window.location.assign('/lobby.html');
   });
 });
 
@@ -256,12 +310,31 @@ function playEvents(state) {
 
 function draw(time = performance.now()) { renderer.draw(track, snapshot, account, time); }
 
+function showRematchCountdown() {
+  roomPhase = 'countdown';
+  rematchButton.disabled = true;
+  rematchButton.textContent = 'Starting next race…';
+  rematchStatus.textContent = 'Both players agreed. The next race is starting…';
+}
+
 // Another race needs both seats to ask, so the button reflects the votes the
 // room has collected rather than the local click alone.
 function renderRematch() {
+  if (roomPhase === 'countdown') {
+    showRematchCountdown();
+    return;
+  }
+
   const finished = snapshot?.status === 'ended';
   const mine = rematchVotes.includes(account);
   const other = rematchVotes.some((vote) => vote !== account);
+
+  if (finished && roomMemberCount < 2) {
+    rematchButton.disabled = true;
+    rematchButton.textContent = 'Waiting for another player…';
+    rematchStatus.textContent = 'The other player left this room. Leave to return to the lobby.';
+    return;
+  }
 
   rematchButton.disabled = !finished || mine;
   rematchButton.textContent = mine ? 'Waiting for the other player…' : 'Race again';
@@ -281,7 +354,8 @@ function renderRematch() {
 
 function showResults() {
   statusLine.textContent = 'Race finished.';
-  gameMessage.textContent = 'Race complete. Review the server-recorded standings below, then ask for another race or return to the lobby.';
+  gameLobbyLink.hidden = true;
+  gameMessage.textContent = 'Race complete. Both players can choose Race again to start another round, or leave the room and return to the lobby.';
   renderRematch();
   const body = document.querySelector('#results-body');
   body.replaceChildren();
