@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Edgerunner · Live race</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20261129-rematch-flow-1">
   <script src="/socket.io/socket.io.js" defer></script>
   <script src="/js/race-motion.js?v=20261126-controls-1" defer></script>
   <script src="/js/race-renderer.js?v=20261128-material-visibility-3" defer></script>
   <script src="/js/race-audio.js?v=20261128-material-visibility-3" defer></script>
-  <script src="/js/game.js?v=20261128-shield-laser-2" defer></script>
+  <script src="/js/game.js?v=20261129-rematch-flow-1" defer></script>
 </head>
 <body class="game-page">
   <main class="game-shell">
@@ -19,7 +19,7 @@
         <h1>City to the Crystal Palace<span>.</span></h1>
         <p class="game-subtitle">Race through the Slums and Downtown, then launch through the Spaceport into orbit.</p>
       </div>
-      <a class="back-link" href="/lobby.html">← Return to lobby</a>
+      <a id="game-lobby-link" class="back-link" href="/lobby.html">← Return to lobby</a>
     </header>
 
     <nav class="track-steps" aria-label="Course stages">
@@ -95,7 +95,7 @@
         <div><p class="eyebrow">RACE COMPLETE</p><h2 id="results-heading">Final standings</h2></div>
         <div class="results-actions">
           <button id="rematch-button" class="primary-link" type="button" disabled>Race again</button>
-          <a class="primary-link" href="/lobby.html">Return to lobby</a>
+          <button id="leave-room-button" class="primary-link" type="button">Leave room and return to lobby</button>
         </div>
       </div>
       <p id="rematch-status" class="rematch-status" role="status" aria-live="polite"></p>
@@ -103,7 +103,6 @@
         <thead><tr><th>Rank</th><th>Runner</th><th>Time</th><th>Coins</th><th>Score</th><th>Stuns</th><th>Cheat</th></tr></thead>
         <tbody id="results-body"></tbody>
       </table></div>
-      <a class="home-link" href="/">Return home</a>
     </section>
 
     <section class="art-section" aria-labelledby="art-heading">

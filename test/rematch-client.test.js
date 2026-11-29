@@ -1,7 +1,7 @@
 'use strict';
 
-// The results panel on the race page: asking for another race, waiting for the
-// other seat, and leaving for the lobby once the room has restarted.
+// The results panel on the race page: asking for another race in place,
+// waiting for the other seat, and leaving the room explicitly.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -187,6 +187,12 @@ async function page({ username = 'player1' } = {}) {
     button() {
       return elements.get('#rematch-button');
     },
+    leaveButton() {
+      return elements.get('#leave-room-button');
+    },
+    lobbyLink() {
+      return elements.get('#game-lobby-link');
+    },
     status() {
       return elements.get('#rematch-status');
     },
@@ -220,6 +226,13 @@ test('no waiting message is shown before anything was asked', async () => {
   client.finish(client.start());
 
   assert.strictEqual(client.status().textContent, '');
+});
+
+test('the ended page hides the unrelated header shortcut', async () => {
+  const client = await page();
+  client.finish(client.start());
+
+  assert.strictEqual(client.lobbyLink().hidden, true);
 });
 
 // ---------------------------------------------------------------------------
@@ -258,14 +271,39 @@ test('a recorded vote leaves the button waiting for the other player', async () 
   assert.deepStrictEqual(client.assigned, []);
 });
 
-test('a restart sends both pages to the lobby', async () => {
+test('a unanimous rematch keeps both pages open for the countdown', async () => {
   const client = await page();
   client.finish(client.start());
   client.button().listeners.click();
 
   client.answer({ ok: true, restarted: true });
 
-  assert.deepStrictEqual(client.assigned, ['/lobby.html']);
+  assert.deepStrictEqual(client.assigned, []);
+  assert.strictEqual(client.button().disabled, true);
+  assert.strictEqual(client.button().textContent, 'Starting next race…');
+  assert.strictEqual(client.status().textContent, 'Both players agreed. The next race is starting…');
+});
+
+test('a countdown room update keeps the results page open until the new bootstrap arrives', async () => {
+  const client = await page();
+  client.finish(client.start());
+
+  client.roomState({
+    code: 'ROOM01',
+    phase: 'countdown',
+    members: [{ account: 'player1' }, { account: 'player2' }],
+    rematch: { votes: [] },
+  });
+
+  assert.deepStrictEqual(client.assigned, []);
+  assert.strictEqual(client.button().textContent, 'Starting next race…');
+  assert.strictEqual(client.status().textContent, 'Both players agreed. The next race is starting…');
+
+  const next = client.start();
+  assert.strictEqual(client.elements.get('#results-panel').hidden, true);
+  assert.strictEqual(client.button().disabled, true);
+  assert.strictEqual(client.elements.get('#game-status').textContent, 'Race live.');
+  assert.ok(next);
 });
 
 test('a refused request shows the reason and frees the button again', async () => {
@@ -362,6 +400,7 @@ test('a room update while the race is running shows no waiting message', async (
 
   assert.strictEqual(client.status().textContent, '');
   assert.strictEqual(client.button().disabled, true);
+  assert.strictEqual(client.lobbyLink().hidden, false);
 });
 
 test('a room update without a rematch block is treated as no votes', async () => {
@@ -387,13 +426,61 @@ test('a room update with no room is ignored', async () => {
 // The restart
 // ---------------------------------------------------------------------------
 
-test('a room that went back to waiting sends this page to the lobby', async () => {
+test('an unexpected room reset to waiting still sends this page to the lobby', async () => {
   const client = await page();
   client.finish(client.start());
 
   client.roomState({ code: 'ROOM01', phase: 'waiting', rematch: { votes: [] } });
 
   assert.deepStrictEqual(client.assigned, ['/lobby.html']);
+});
+
+test('the rematch button is unavailable after the other player leaves', async () => {
+  const client = await page();
+  client.finish(client.start());
+
+  client.roomState({
+    code: 'ROOM01',
+    phase: 'finished',
+    members: [{ account: 'player1' }],
+    rematch: { votes: [] },
+  });
+
+  assert.strictEqual(client.button().disabled, true);
+  assert.strictEqual(client.button().textContent, 'Waiting for another player…');
+  assert.match(client.status().textContent, /other player left/i);
+});
+
+// ---------------------------------------------------------------------------
+// Leaving the room
+// ---------------------------------------------------------------------------
+
+test('leaving asks the server before navigating to the lobby', async () => {
+  const client = await page();
+  client.finish(client.start());
+
+  client.leaveButton().listeners.click();
+
+  assert.strictEqual(client.lastRequest().event, 'room:leave');
+  assert.strictEqual(client.lastRequest().ms, 5000);
+  assert.strictEqual(client.leaveButton().disabled, true);
+  assert.deepStrictEqual(client.assigned, []);
+
+  client.answer({ ok: true });
+
+  assert.deepStrictEqual(client.assigned, ['/lobby.html']);
+});
+
+test('a refused leave keeps the player on the results page and shows the error', async () => {
+  const client = await page();
+  client.finish(client.start());
+  client.leaveButton().listeners.click();
+  client.answer({ ok: false, error: { message: 'The room could not be left.' } });
+
+  assert.deepStrictEqual(client.assigned, []);
+  assert.strictEqual(client.leaveButton().disabled, false);
+  assert.strictEqual(client.leaveButton().textContent, 'Leave room and return to lobby');
+  assert.strictEqual(client.status().textContent, 'The room could not be left.');
 });
 
 test('the lobby is not reopened while the race is still running', async () => {

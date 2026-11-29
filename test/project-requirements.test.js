@@ -30,14 +30,15 @@ test('the gameplay page provides a Canvas, two runner panels, and keyboard guida
   assert.match(game, /F or Enter fires/);
 });
 
-test('the game-over panel shows player statistics and offers lobby and home navigation', () => {
+test('the game-over panel shows player statistics and two clear primary actions', () => {
   const resultsPanel = game.match(/<section id="results-panel"[\s\S]*?<\/section>/)?.[0];
   assert.ok(resultsPanel, 'the game page should include its results panel');
   for (const heading of ['Rank', 'Runner', 'Time', 'Coins', 'Score', 'Stuns', 'Cheat']) {
     assert.match(resultsPanel, new RegExp(`<th>${heading}<\\/th>`));
   }
-  assert.match(resultsPanel, /href="\/lobby\.html"[^>]*>Return to lobby/);
-  assert.match(resultsPanel, /href="\/"[^>]*>Return home/);
+  assert.match(resultsPanel, /<button id="rematch-button" class="primary-link"/);
+  assert.match(resultsPanel, /<button id="leave-room-button" class="primary-link"[^>]*>Leave room and return to lobby/);
+  assert.doesNotMatch(resultsPanel, /href=/, 'leaving the results page must use an acknowledged room action');
 });
 
 test('the documented single-command server launch defaults to port 8000', () => {

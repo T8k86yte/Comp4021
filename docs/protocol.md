@@ -145,12 +145,12 @@ A room holds at most two accounts. Membership is keyed by account, so a reconnec
 | `room:join` | `{ "code": "ABC123" }`, case-insensitive | Adds the sender as the second member. Joining the room the player already sits in returns that room again. |
 | `room:leave` | none | Removes the sender from the room. |
 | `room:ready` | `{ "ready": true }` | Sets the ready flag. Only allowed in the waiting phase with two members. |
-| `room:rematch` | none | Asks for another race in the same room. Only allowed in the finished phase with two members; the room restarts when every member has asked. |
+| `room:rematch` | none | Asks for another race in the same room. Only allowed in the finished phase with two members; once every member has asked, the room starts a new three-second countdown without returning to the lobby. |
 | `race:input` | `{ "matchId": "...", "action": "left" }` | Forwards one action to the race engine, see section 9. |
 
 Every event accepts an acknowledgement callback. When the client passes one it receives `{ "ok": true }` or `{ "ok": false, "error": { "code": ..., "message": ... } }`; without a callback a rejection arrives as a `room:error` event with the same `error` object.
 
-`room:rematch` adds one field to the success acknowledgement: `{ "ok": true, "restarted": false }` means the vote was recorded and the other seat still has to agree, `true` means this vote put the room back to `waiting`. The new room state always arrives as its own `room:state`.
+`room:rematch` adds one field to the success acknowledgement: `{ "ok": true, "restarted": false }` means the vote was recorded and the other seat still has to agree; `true` means both votes were received and the room entered `countdown`. The new room state always arrives as its own `room:state`. Both pages stay on the race screen, then receive a new `race:bootstrap` when the countdown ends. A separate Ready action is not needed.
 
 ### 8.2 Server to client
 

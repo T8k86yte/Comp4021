@@ -117,11 +117,13 @@ body.game-page {
 .results-panel td { color: #dce5ef; }
 .home-link { display: inline-block; margin-top: 14px; color: #a8b9cb !important; font-size: 12px; }
 .results-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.results-actions .primary-link { border: 0; font-family: inherit; cursor: pointer; }
+.results-actions .primary-link { display: inline-flex; flex: 1 1 220px; align-items: center; justify-content: center; min-height: 46px; border: 0; font-family: inherit; text-align: center; white-space: normal; cursor: pointer; }
 .results-actions .primary-link:disabled { opacity: .6; cursor: progress; }
+#game-lobby-link[hidden] { display: none; }
 .rematch-status { min-height: 1.2em; margin: 0 0 14px; color: #ffcf88; font-size: 12px; }
 @media (max-width: 850px) {
   .results-actions { width: 100%; }
+  .results-actions .primary-link { flex-basis: 100%; }
 }
 .art-section { margin-top: 28px; }
 .art-section-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 20px; }
