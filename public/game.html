@@ -93,8 +93,12 @@
     <section id="results-panel" class="results-panel" hidden aria-labelledby="results-heading">
       <div class="results-heading">
         <div><p class="eyebrow">RACE COMPLETE</p><h2 id="results-heading">Final standings</h2></div>
-        <a class="primary-link" href="/lobby.html">Return to lobby</a>
+        <div class="results-actions">
+          <button id="rematch-button" class="primary-link" type="button" disabled>Race again</button>
+          <a class="primary-link" href="/lobby.html">Return to lobby</a>
+        </div>
       </div>
+      <p id="rematch-status" class="rematch-status" role="status" aria-live="polite"></p>
       <div class="table-wrap"><table>
         <thead><tr><th>Rank</th><th>Runner</th><th>Time</th><th>Coins</th><th>Score</th><th>Stuns</th><th>Cheat</th></tr></thead>
         <tbody id="results-body"></tbody>
