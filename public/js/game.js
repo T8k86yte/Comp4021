@@ -5,6 +5,8 @@ const statusLine = document.querySelector('#game-status');
 const gameMessage = document.querySelector('#game-message');
 const waitingOverlay = document.querySelector('#waiting-overlay');
 const raceAudio = window.createRaceAudio();
+const rematchButton = document.querySelector('#rematch-button');
+const rematchStatus = document.querySelector('#rematch-status');
 
 let account = null;
 let matchId = null;
@@ -14,6 +16,8 @@ let lastEventTick = -1;
 let resultsPending = false;
 let controls = null;
 let boostHeld = false;
+// Accounts that asked for another race since this one ended.
+let rematchVotes = [];
 
 
 async function loadSession() {
@@ -87,6 +91,8 @@ socket.on('race:bootstrap', (payload) => {
   controls = payload.controls || { owner: snapshot.players[0]?.id, guest: snapshot.players[1]?.id, manualTest: false };
   waitingOverlay.hidden = true;
   document.querySelector('#results-panel').hidden = true;
+  rematchVotes = [];
+  renderRematch();
   statusLine.textContent = controls.manualTest ? 'Same-device manual test · both keyboard schemes are relayed.' : 'Race live.';
   gameMessage.textContent = 'Owner: WASD and F to fire. Guest: arrows and Enter to fire. L enables immunity; hold Space for 1.5× acceleration.';
   updateHud();
@@ -101,6 +107,49 @@ socket.on('race:update', (payload) => {
   playEvents(snapshot);
   draw();
   if (snapshot.status === 'ended') showResults();
+});
+
+// The room restarts only when both seats have asked. The vote of the other
+// player, and the restart itself, arrive here rather than in the answer to our
+// own request.
+socket.on('room:state', (room) => {
+  if (!room) return;
+  rematchVotes = room.rematch && Array.isArray(room.rematch.votes) ? room.rematch.votes : [];
+  // Back to waiting means the restart went through, and the next race starts
+  // from the lobby, where the ready buttons are.
+  if (room.phase === 'waiting') {
+    window.location.assign('/lobby.html');
+    return;
+  }
+  renderRematch();
+});
+
+rematchButton.addEventListener('click', () => {
+  raceAudio.unlock();
+  if (!snapshot || snapshot.status !== 'ended') return;
+  rematchButton.disabled = true;
+  rematchButton.textContent = 'Asking…';
+  rematchStatus.textContent = '';
+  socket.timeout(5000).emit('room:rematch', {}, (timeoutError, result) => {
+    if (timeoutError) {
+      renderRematch();
+      rematchStatus.textContent = 'The server did not answer. Try again.';
+      return;
+    }
+    if (!result || !result.ok) {
+      renderRematch();
+      rematchStatus.textContent = (result && result.error && result.error.message)
+        || 'Another race could not be requested.';
+      return;
+    }
+    if (result.restarted === true) {
+      window.location.assign('/lobby.html');
+      return;
+    }
+    rematchButton.disabled = true;
+    rematchButton.textContent = 'Waiting for the other player…';
+    rematchStatus.textContent = 'Waiting for the other player to ask as well.';
+  });
 });
 
 function formatTime(milliseconds) {
@@ -207,9 +256,33 @@ function playEvents(state) {
 
 function draw(time = performance.now()) { renderer.draw(track, snapshot, account, time); }
 
+// Another race needs both seats to ask, so the button reflects the votes the
+// room has collected rather than the local click alone.
+function renderRematch() {
+  const finished = snapshot?.status === 'ended';
+  const mine = rematchVotes.includes(account);
+  const other = rematchVotes.some((vote) => vote !== account);
+
+  rematchButton.disabled = !finished || mine;
+  rematchButton.textContent = mine ? 'Waiting for the other player…' : 'Race again';
+
+  if (!finished) {
+    rematchStatus.textContent = '';
+    return;
+  }
+  if (mine) {
+    rematchStatus.textContent = other
+      ? 'Both players asked for another race.'
+      : 'Waiting for the other player to ask as well.';
+    return;
+  }
+  rematchStatus.textContent = other ? 'The other player asked for another race.' : '';
+}
+
 function showResults() {
   statusLine.textContent = 'Race finished.';
-  gameMessage.textContent = 'Race complete. Review the server-recorded standings below, then return to the lobby to play again.';
+  gameMessage.textContent = 'Race complete. Review the server-recorded standings below, then ask for another race or return to the lobby.';
+  renderRematch();
   const body = document.querySelector('#results-body');
   body.replaceChildren();
   (snapshot.results || []).forEach((runner) => {
