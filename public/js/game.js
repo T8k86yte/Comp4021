@@ -48,18 +48,31 @@ function sendAction(action, controlSeat = localControlSeat()) {
 }
 
 window.addEventListener('keydown', (event) => {
+  const isSpace = event.code === 'Space' || event.key === ' ';
+  const isTextEntry = event.target instanceof Element &&
+    event.target.matches('input,textarea,[contenteditable="true"]');
+  // Space is held for acceleration. Prevent the browser's default page scroll
+  // before returning for repeated keys or focused controls such as buttons.
+  if (isSpace && !isTextEntry) event.preventDefault();
   raceAudio.unlock();
-  if (event.repeat || event.target.matches('input,button,select,textarea')) return;
+  if (event.repeat || (event.target instanceof Element && event.target.matches('input,button,select,textarea'))) return;
   const key = event.key.toLowerCase();
   const owner = { a:'left', d:'right', w:'up', s:'down', f:'fire' }[key];
   const guest = { arrowleft:'left', arrowright:'right', arrowup:'up', arrowdown:'down', enter:'fire' }[key];
   if (owner || guest) { event.preventDefault(); sendAction(owner || guest, owner ? 0 : 1); }
   if (key === 'l') { event.preventDefault(); sendAction('enableImmunity'); }
   if (key === 'c') { event.preventDefault(); sendAction('toggleCheat'); }
-  if (key === ' ') { event.preventDefault(); boostHeld = true; sendAction('boostStart'); }
+  if (isSpace) { boostHeld = true; sendAction('boostStart'); }
 });
 function releaseBoost() { if (boostHeld) { sendAction('boostEnd'); boostHeld = false; } }
-window.addEventListener('keyup', event => { if (event.key === ' ') { event.preventDefault(); releaseBoost(); } });
+window.addEventListener('keyup', event => {
+  if (event.code === 'Space' || event.key === ' ') {
+    const isTextEntry = event.target instanceof Element &&
+      event.target.matches('input,textarea,[contenteditable="true"]');
+    if (!isTextEntry) event.preventDefault();
+    releaseBoost();
+  }
+});
 window.addEventListener('blur', releaseBoost);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseBoost(); });
 
